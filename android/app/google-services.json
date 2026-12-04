@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "521650736992",
+    "project_id": "ojtconnectapp",
+    "storage_bucket": "ojtconnectapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:521650736992:android:c3da12ae88d7cf3af41805",
+        "android_client_info": {
+          "package_name": "com.example.ojt_connect_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDXuMsCrEAHza7zxh_g5Ir-u7oAEgY4ors"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

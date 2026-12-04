@@ -1,0 +1,77 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function roleOf(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.role;
+    }
+    function isEmployer() {
+      return signedIn() && roleOf(request.auth.uid) == 'employer';
+    }
+    function isStudent() {
+      return signedIn() && roleOf(request.auth.uid) == 'student';
+    }
+
+    // Account role. Written once at registration, never changed from the app.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.role in ['student', 'employer'];
+      allow update, delete: if false;
+    }
+
+    // Students edit their own profile. Employers can read profiles.
+    match /students/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isEmployer());
+      allow create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    // Companies edit their own profile. Any signed-in user can read it.
+    match /companies/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    // Listings: anyone signed in can browse; only the owning employer writes.
+    match /internships/{id} {
+      allow read: if signedIn();
+      allow create: if isEmployer()
+                    && request.resource.data.companyId == request.auth.uid;
+      allow update: if isEmployer()
+                    && resource.data.companyId == request.auth.uid;
+      allow delete: if false;
+    }
+
+    // Applications: students create their own (once); the owning company
+    // can only change the status and its history.
+    match /applications/{id} {
+      allow read: if signedIn() && (
+        resource == null
+        || resource.data.studentId == request.auth.uid
+        || resource.data.companyId == request.auth.uid
+      );
+      allow create: if isStudent()
+                    && request.resource.data.studentId == request.auth.uid
+                    && request.resource.data.status == 'pending';
+      allow update: if isEmployer()
+                    && resource.data.companyId == request.auth.uid
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(['status', 'history']);
+      allow delete: if false;
+    }
+
+    // Alerts: any signed-in user can create one for another user (needed for
+    // "new applicant" and "status changed"); only the owner reads or updates.
+    match /notifications/{id} {
+      allow create: if signedIn();
+      allow read, update: if signedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if false;
+    }
+  }
+}

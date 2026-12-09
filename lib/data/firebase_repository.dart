@@ -9,6 +9,7 @@ import '../core/format.dart';
 import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/application.dart';
+import '../models/chat.dart';
 import '../models/company_profile.dart';
 import '../models/internship.dart';
 import '../models/resume.dart';
@@ -58,6 +59,8 @@ class FirebaseRepository implements AppRepository {
       _db.collection('applications');
   CollectionReference<Map<String, dynamic>> get _notifications =>
       _db.collection('notifications');
+  CollectionReference<Map<String, dynamic>> get _conversations =>
+      _db.collection('conversations');
 
   // ---------------------------------------------------------------- helpers
   Future<T> _guard<T>(Future<T> Function() action) async {
@@ -1180,6 +1183,245 @@ class FirebaseRepository implements AppRepository {
         }
         await batch.commit();
       }
+    } catch (_) {}
+  }
+
+  // ------------------------------------------------------------------- chat
+  CollectionReference<Map<String, dynamic>> _messagesCol(
+    String conversationId,
+  ) =>
+      _conversations.doc(conversationId).collection('messages');
+
+  ChatConversation _conversationFrom(
+    String id,
+    Map<String, dynamic> m, {
+    required String companyName,
+    required String studentName,
+    required String studentInitials,
+    String? internshipTitle,
+  }) {
+    final createdAt = _dt(m['createdAt']);
+    return ChatConversation(
+      id: id,
+      companyId: (m['companyId'] as String?) ?? '',
+      studentId: (m['studentId'] as String?) ?? '',
+      internshipId: m['internshipId'] as String?,
+      lastMessage: (m['lastMessage'] as String?) ?? '',
+      lastMessageSenderId: (m['lastMessageSenderId'] as String?) ?? '',
+      lastMessageAt:
+          m['lastMessageAt'] is Timestamp ? _dt(m['lastMessageAt']) : createdAt,
+      studentUnreadCount: (m['studentUnreadCount'] as num?)?.toInt() ?? 0,
+      companyUnreadCount: (m['companyUnreadCount'] as num?)?.toInt() ?? 0,
+      createdAt: createdAt,
+      companyName: companyName,
+      studentName: studentName,
+      studentInitials: studentInitials,
+      internshipTitle: internshipTitle,
+    );
+  }
+
+  String _studentNameFromMap(Map<String, dynamic>? m) {
+    if (m == null) return 'Student';
+    final name = formatFullName(
+      firstName: (m['firstName'] as String?) ?? '',
+      middleName: (m['middleName'] as String?) ?? '',
+      lastName: (m['lastName'] as String?) ?? '',
+      suffix: (m['suffix'] as String?) ?? '',
+    );
+    return name.isEmpty ? 'Student' : name;
+  }
+
+  String _studentInitialsFromMap(Map<String, dynamic>? m) {
+    if (m == null) return '?';
+    return formatInitials(
+      (m['firstName'] as String?) ?? '',
+      (m['lastName'] as String?) ?? '',
+    );
+  }
+
+  @override
+  Future<List<ChatConversation>> getConversations(
+    String userId,
+    UserRole role,
+  ) =>
+      _guard(() async {
+        final field = role == UserRole.student ? 'studentId' : 'companyId';
+        final snap = await _conversations.where(field, isEqualTo: userId).get();
+        if (snap.docs.isEmpty) return [];
+
+        final companyIds = <String>{};
+        final studentIds = <String>{};
+        final internshipIds = <String>{};
+        for (final d in snap.docs) {
+          final m = d.data();
+          final cId = (m['companyId'] as String?) ?? '';
+          final sId = (m['studentId'] as String?) ?? '';
+          final iId = m['internshipId'] as String?;
+          if (cId.isNotEmpty) companyIds.add(cId);
+          if (sId.isNotEmpty) studentIds.add(sId);
+          if (iId != null && iId.isNotEmpty) internshipIds.add(iId);
+        }
+
+        final companiesFuture = _getDocsByIds(_companies, companyIds);
+        final internshipsFuture = _getDocsByIds(_internships, internshipIds);
+        final studentsFuture = role == UserRole.employer
+            ? _getDocsByIds(_students, studentIds)
+            : Future.value(<String, Map<String, dynamic>>{});
+
+        final companies = await companiesFuture;
+        final internships = await internshipsFuture;
+        final students = await studentsFuture;
+
+        final list = snap.docs.map((d) {
+          final m = d.data();
+          final cId = (m['companyId'] as String?) ?? '';
+          final sId = (m['studentId'] as String?) ?? '';
+          final iId = m['internshipId'] as String?;
+          return _conversationFrom(
+            d.id,
+            m,
+            companyName: (companies[cId]?['companyName'] as String?) ?? 'Company',
+            studentName: _studentNameFromMap(students[sId]),
+            studentInitials: _studentInitialsFromMap(students[sId]),
+            internshipTitle:
+                iId == null ? null : internships[iId]?['title'] as String?,
+          );
+        }).toList()
+          ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+        return list;
+      });
+
+  @override
+  Future<ChatConversation> openConversation({
+    required String companyId,
+    required String studentId,
+    String? internshipId,
+  }) =>
+      _guard(() async {
+        final id = '${companyId}_$studentId';
+        final ref = _conversations.doc(id);
+        final doc = await ref.get();
+        Map<String, dynamic> data;
+
+        if (!doc.exists || doc.data() == null) {
+          final now = Timestamp.now();
+          data = {
+            'companyId': companyId,
+            'studentId': studentId,
+            'internshipId': internshipId,
+            'lastMessage': '',
+            'lastMessageSenderId': '',
+            'lastMessageAt': now,
+            'studentUnreadCount': 0,
+            'companyUnreadCount': 0,
+            'createdAt': now,
+          };
+          await ref.set(data);
+        } else {
+          data = Map<String, dynamic>.from(doc.data()!);
+          if (internshipId != null &&
+              internshipId.isNotEmpty &&
+              data['internshipId'] != internshipId) {
+            await ref.update({'internshipId': internshipId});
+            data['internshipId'] = internshipId;
+          }
+        }
+
+        final activeInternshipId = data['internshipId'] as String?;
+        final joined =
+            await Future.wait<DocumentSnapshot<Map<String, dynamic>>?>([
+          _companies.doc(companyId).get(),
+          _students.doc(studentId).get(),
+          activeInternshipId != null && activeInternshipId.isNotEmpty
+              ? _internships.doc(activeInternshipId).get()
+              : Future.value(null),
+        ]);
+
+        final companyData = joined[0]?.data();
+        final studentData = joined[1]?.data();
+        final internshipData = joined[2]?.data();
+
+        return _conversationFrom(
+          id,
+          data,
+          companyName: (companyData?['companyName'] as String?) ?? 'Company',
+          studentName: _studentNameFromMap(studentData),
+          studentInitials: _studentInitialsFromMap(studentData),
+          internshipTitle: internshipData?['title'] as String?,
+        );
+      });
+
+  @override
+  Stream<List<ChatMessage>> watchMessages(String conversationId) {
+    return _messagesCol(conversationId)
+        .orderBy('sentAt')
+        .snapshots()
+        .map((snap) => snap.docs.map((d) {
+              final m = d.data();
+              return ChatMessage(
+                id: d.id,
+                conversationId: conversationId,
+                senderId: (m['senderId'] as String?) ?? '',
+                text: (m['text'] as String?) ?? '',
+                sentAt: _dt(m['sentAt']),
+              );
+            }).toList());
+  }
+
+  @override
+  Future<ChatMessage> sendMessage({
+    required String conversationId,
+    required String senderId,
+    required UserRole senderRole,
+    required String text,
+  }) =>
+      _guard(() async {
+        final clean = text.trim();
+        if (clean.isEmpty) {
+          throw const AppException('Please enter a message.');
+        }
+
+        final now = DateTime.now();
+        final ts = Timestamp.fromDate(now);
+        final convRef = _conversations.doc(conversationId);
+        final msgRef = _messagesCol(conversationId).doc();
+        final otherUnreadField = senderRole == UserRole.student
+            ? 'companyUnreadCount'
+            : 'studentUnreadCount';
+
+        final batch = _db.batch();
+        batch.set(msgRef, {
+          'senderId': senderId,
+          'text': clean,
+          'sentAt': ts,
+        });
+        batch.update(convRef, {
+          'lastMessage': clean,
+          'lastMessageSenderId': senderId,
+          'lastMessageAt': ts,
+          otherUnreadField: FieldValue.increment(1),
+        });
+        await batch.commit();
+
+        return ChatMessage(
+          id: msgRef.id,
+          conversationId: conversationId,
+          senderId: senderId,
+          text: clean,
+          sentAt: now,
+        );
+      });
+
+  @override
+  Future<void> markConversationRead(
+    String conversationId,
+    UserRole readerRole,
+  ) async {
+    try {
+      final field = readerRole == UserRole.student
+          ? 'studentUnreadCount'
+          : 'companyUnreadCount';
+      await _conversations.doc(conversationId).update({field: 0});
     } catch (_) {}
   }
 }

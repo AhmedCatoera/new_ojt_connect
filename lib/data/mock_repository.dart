@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import '../core/constants.dart';
 import '../core/format.dart';
 import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/application.dart';
+import '../models/chat.dart';
 import '../models/company_profile.dart';
 import '../models/internship.dart';
 import '../models/resume.dart';
@@ -27,6 +30,10 @@ class MockRepository implements AppRepository {
   final Map<String, _InternshipRow> _internships = {};
   final Map<String, _ApplicationRow> _applications = {};
   final Map<String, List<StatusChange>> _statusHistory = {};
+  final Map<String, _ConversationRow> _conversations = {};
+  final Map<String, List<ChatMessage>> _messages = {};
+  final StreamController<String> _chatChanges =
+      StreamController<String>.broadcast();
   final List<AppNotification> _notifications = [];
   int _counter = 0;
 
@@ -256,6 +263,42 @@ class MockRepository implements AppRepository {
         read: true,
       ),
     );
+
+    // Sample conversation so the Messages inbox is ready to explore in demo mode.
+    const convId = 'u_company2_u_student1';
+    final msg1At = now.subtract(const Duration(hours: 6));
+    final msg2At = now.subtract(const Duration(hours: 2));
+    _conversations[convId] = _ConversationRow(
+      id: convId,
+      companyId: 'u_company2',
+      studentId: 'u_student1',
+      internshipId: 'i3',
+      lastMessage:
+          'Hi Maria! We liked your portfolio. Are you available for a quick interview this Friday at 2 PM?',
+      lastMessageSenderId: 'u_company2',
+      lastMessageAt: msg2At,
+      studentUnreadCount: 1,
+      companyUnreadCount: 0,
+      createdAt: msg1At,
+    );
+    _messages[convId] = [
+      ChatMessage(
+        id: 'm1',
+        conversationId: convId,
+        senderId: 'u_student1',
+        text:
+            'Good day! I recently submitted my application for the Social Media Marketing Intern role. Looking forward to hearing from your team.',
+        sentAt: msg1At,
+      ),
+      ChatMessage(
+        id: 'm2',
+        conversationId: convId,
+        senderId: 'u_company2',
+        text:
+            'Hi Maria! We liked your portfolio. Are you available for a quick interview this Friday at 2 PM?',
+        sentAt: msg2At,
+      ),
+    ];
   }
 
   void _addAccount(String id, String email, String password, UserRole role) {
@@ -815,6 +858,143 @@ class MockRepository implements AppRepository {
       }
     }
   }
+
+  // ------------------------------------------------------------------ chat
+  ChatConversation _hydrateConversation(_ConversationRow row) {
+    final company = _companies[row.companyId];
+    final student = _students[row.studentId];
+    final internship =
+        row.internshipId == null ? null : _internships[row.internshipId!];
+    final studentProfile = student == null ? null : _hydrateStudent(student);
+    return ChatConversation(
+      id: row.id,
+      companyId: row.companyId,
+      studentId: row.studentId,
+      internshipId: row.internshipId,
+      lastMessage: row.lastMessage,
+      lastMessageSenderId: row.lastMessageSenderId,
+      lastMessageAt: row.lastMessageAt,
+      studentUnreadCount: row.studentUnreadCount,
+      companyUnreadCount: row.companyUnreadCount,
+      createdAt: row.createdAt,
+      companyName: company?.companyName ?? 'Company',
+      studentName: studentProfile?.fullName ?? 'Student',
+      studentInitials: studentProfile?.initials ?? '?',
+      internshipTitle: internship?.title,
+    );
+  }
+
+  @override
+  Future<List<ChatConversation>> getConversations(
+    String userId,
+    UserRole role,
+  ) async {
+    await _delay();
+    return _conversations.values
+        .where((c) => role == UserRole.student
+            ? c.studentId == userId
+            : c.companyId == userId)
+        .map(_hydrateConversation)
+        .toList()
+      ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+  }
+
+  @override
+  Future<ChatConversation> openConversation({
+    required String companyId,
+    required String studentId,
+    String? internshipId,
+  }) async {
+    await _delay();
+    final id = '${companyId}_$studentId';
+    final existing = _conversations[id];
+    if (existing == null) {
+      final now = DateTime.now();
+      final row = _ConversationRow(
+        id: id,
+        companyId: companyId,
+        studentId: studentId,
+        internshipId: internshipId,
+        lastMessage: '',
+        lastMessageSenderId: '',
+        lastMessageAt: now,
+        createdAt: now,
+      );
+      _conversations[id] = row;
+      _messages.putIfAbsent(id, () => []);
+      return _hydrateConversation(row);
+    }
+    if (internshipId != null &&
+        internshipId.isNotEmpty &&
+        existing.internshipId != internshipId) {
+      final updated = existing.copyWith(internshipId: internshipId);
+      _conversations[id] = updated;
+      return _hydrateConversation(updated);
+    }
+    return _hydrateConversation(existing);
+  }
+
+  @override
+  Stream<List<ChatMessage>> watchMessages(String conversationId) async* {
+    yield List<ChatMessage>.from(_messages[conversationId] ?? const []);
+    await for (final changedId in _chatChanges.stream) {
+      if (changedId == conversationId) {
+        yield List<ChatMessage>.from(_messages[conversationId] ?? const []);
+      }
+    }
+  }
+
+  @override
+  Future<ChatMessage> sendMessage({
+    required String conversationId,
+    required String senderId,
+    required UserRole senderRole,
+    required String text,
+  }) async {
+    final clean = text.trim();
+    if (clean.isEmpty) throw const AppException('Please enter a message.');
+    final existing = _conversations[conversationId];
+    if (existing == null) {
+      throw const AppException('Conversation not found.');
+    }
+    final now = DateTime.now();
+    final msg = ChatMessage(
+      id: _id('m'),
+      conversationId: conversationId,
+      senderId: senderId,
+      text: clean,
+      sentAt: now,
+    );
+    _messages.putIfAbsent(conversationId, () => []).add(msg);
+    _conversations[conversationId] = existing.copyWith(
+      lastMessage: clean,
+      lastMessageSenderId: senderId,
+      lastMessageAt: now,
+      studentUnreadCount: senderRole == UserRole.employer
+          ? existing.studentUnreadCount + 1
+          : existing.studentUnreadCount,
+      companyUnreadCount: senderRole == UserRole.student
+          ? existing.companyUnreadCount + 1
+          : existing.companyUnreadCount,
+    );
+    _chatChanges.add(conversationId);
+    return msg;
+  }
+
+  @override
+  Future<void> markConversationRead(
+    String conversationId,
+    UserRole readerRole,
+  ) async {
+    final existing = _conversations[conversationId];
+    if (existing == null) return;
+    _conversations[conversationId] = existing.copyWith(
+      studentUnreadCount:
+          readerRole == UserRole.student ? 0 : existing.studentUnreadCount,
+      companyUnreadCount:
+          readerRole == UserRole.employer ? 0 : existing.companyUnreadCount,
+    );
+  }
 }
 
 class _Account {
@@ -967,5 +1147,52 @@ class _ApplicationRow {
         appliedAt: appliedAt,
         updatedAt: updatedAt ?? this.updatedAt,
         status: status ?? this.status,
+      );
+}
+
+class _ConversationRow {
+  final String id;
+  final String companyId;
+  final String studentId;
+  final String? internshipId;
+  final String lastMessage;
+  final String lastMessageSenderId;
+  final DateTime lastMessageAt;
+  final int studentUnreadCount;
+  final int companyUnreadCount;
+  final DateTime createdAt;
+
+  const _ConversationRow({
+    required this.id,
+    required this.companyId,
+    required this.studentId,
+    this.internshipId,
+    required this.lastMessage,
+    required this.lastMessageSenderId,
+    required this.lastMessageAt,
+    this.studentUnreadCount = 0,
+    this.companyUnreadCount = 0,
+    required this.createdAt,
+  });
+
+  _ConversationRow copyWith({
+    String? internshipId,
+    String? lastMessage,
+    String? lastMessageSenderId,
+    DateTime? lastMessageAt,
+    int? studentUnreadCount,
+    int? companyUnreadCount,
+  }) =>
+      _ConversationRow(
+        id: id,
+        companyId: companyId,
+        studentId: studentId,
+        internshipId: internshipId ?? this.internshipId,
+        lastMessage: lastMessage ?? this.lastMessage,
+        lastMessageSenderId: lastMessageSenderId ?? this.lastMessageSenderId,
+        lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+        studentUnreadCount: studentUnreadCount ?? this.studentUnreadCount,
+        companyUnreadCount: companyUnreadCount ?? this.companyUnreadCount,
+        createdAt: createdAt,
       );
 }

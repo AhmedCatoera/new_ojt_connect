@@ -7,6 +7,7 @@ import '../../providers/application_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/status_widgets.dart';
+import '../shared/chat_screen.dart';
 
 class TrackingTab extends StatefulWidget {
   const TrackingTab({super.key});
@@ -28,7 +29,7 @@ class _TrackingTabState extends State<TrackingTab> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => Padding(
+      builder: (sheetContext) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
         child: SingleChildScrollView(
           child: Column(
@@ -75,6 +76,20 @@ class _TrackingTabState extends State<TrackingTab> {
               ),
               const SectionTitle('Status history'),
               StatusTimeline(history: a.history),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(sheetContext).pop();
+                  openChatWith(
+                    context,
+                    companyId: a.companyId,
+                    studentId: a.studentId,
+                    internshipId: a.internshipId,
+                  );
+                },
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('Message Company'),
+              ),
             ],
           ),
         ),

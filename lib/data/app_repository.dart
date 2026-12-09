@@ -1,6 +1,7 @@
 import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/application.dart';
+import '../models/chat.dart';
 import '../models/company_profile.dart';
 import '../models/internship.dart';
 import '../models/resume.dart';
@@ -87,4 +88,20 @@ abstract class AppRepository {
   Future<List<AppNotification>> getNotifications(String userId);
   Future<void> markNotificationRead(String notificationId);
   Future<void> markAllNotificationsRead(String userId);
+
+  // Chat / Messaging
+  Future<List<ChatConversation>> getConversations(String userId, UserRole role);
+  Future<ChatConversation> openConversation({
+    required String companyId,
+    required String studentId,
+    String? internshipId,
+  });
+  Stream<List<ChatMessage>> watchMessages(String conversationId);
+  Future<ChatMessage> sendMessage({
+    required String conversationId,
+    required String senderId,
+    required UserRole senderRole,
+    required String text,
+  });
+  Future<void> markConversationRead(String conversationId, UserRole readerRole);
 }

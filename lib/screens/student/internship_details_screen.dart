@@ -8,6 +8,7 @@ import '../../models/internship.dart';
 import '../../providers/application_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
+import '../shared/chat_screen.dart';
 import 'apply_screen.dart';
 
 class InternshipDetailsScreen extends StatelessWidget {
@@ -174,24 +175,53 @@ class InternshipDetailsScreen extends StatelessWidget {
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-            child: applied
-                ? OutlinedButton.icon(
-                    // Tapping shows the duplicate-application message (TC-17).
-                    onPressed: () =>
-                        showSnack(context, 'You have already applied'),
-                    icon: const Icon(Icons.check_circle_outline),
-                    label: const Text('Applied'),
-                  )
-                : FilledButton(
-                    onPressed: i.isOpen
-                        ? () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => ApplyScreen(internship: i),
-                              ),
-                            )
-                        : null,
-                    child: Text(i.isOpen ? 'Apply Now' : 'Applications closed'),
+            child: Row(
+              children: [
+                if (student != null) ...[
+                  SizedBox(
+                    width: 52,
+                    height: 50,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(52, 50),
+                      ),
+                      onPressed: () => openChatWith(
+                        context,
+                        companyId: i.companyId,
+                        studentId: student.userId,
+                        internshipId: i.id,
+                      ),
+                      child: const Icon(Icons.chat_bubble_outline),
+                    ),
                   ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: applied
+                      ? OutlinedButton.icon(
+                          // Tapping shows the duplicate-application message (TC-17).
+                          onPressed: () =>
+                              showSnack(context, 'You have already applied'),
+                          icon: const Icon(Icons.check_circle_outline),
+                          label: const Text('Applied'),
+                        )
+                      : FilledButton(
+                          onPressed: i.isOpen
+                              ? () => Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          ApplyScreen(internship: i),
+                                    ),
+                                  )
+                              : null,
+                          child: Text(
+                            i.isOpen ? 'Apply Now' : 'Applications closed',
+                          ),
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

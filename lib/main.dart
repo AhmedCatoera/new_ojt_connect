@@ -10,6 +10,7 @@ import 'data/mock_repository.dart';
 import 'firebase_options.dart';
 import 'providers/application_provider.dart';
 import 'providers/auth_provider.dart';
+import 'providers/chat_provider.dart';
 import 'providers/internship_provider.dart';
 import 'providers/notification_provider.dart';
 import 'providers/theme_provider.dart';
@@ -56,6 +57,9 @@ class OjtConnectApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<NotificationProvider>(
           create: (c) => NotificationProvider(c.read<AppRepository>()),
+        ),
+        ChangeNotifierProvider<ChatProvider>(
+          create: (c) => ChatProvider(c.read<AppRepository>()),
         ),
       ],
       child: Consumer<ThemeProvider>(

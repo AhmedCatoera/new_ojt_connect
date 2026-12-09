@@ -5,9 +5,11 @@ import 'package:ojt_connect_app/core/format.dart';
 import 'package:ojt_connect_app/core/matching.dart';
 import 'package:ojt_connect_app/data/mock_repository.dart';
 import 'package:ojt_connect_app/main.dart';
+import 'package:ojt_connect_app/models/app_user.dart';
 import 'package:ojt_connect_app/models/internship.dart';
 import 'package:ojt_connect_app/models/student_profile.dart';
 import 'package:ojt_connect_app/providers/auth_provider.dart';
+import 'package:ojt_connect_app/providers/chat_provider.dart';
 import 'package:ojt_connect_app/providers/internship_provider.dart';
 import 'package:ojt_connect_app/providers/theme_provider.dart';
 
@@ -168,6 +170,49 @@ void main() {
       expect(theme.mode, ThemeMode.dark);
       theme.setMode(ThemeMode.light);
       expect(theme.mode, ThemeMode.light);
+    });
+  });
+
+  group('Student-company chat', () {
+    test('opens conversation, streams messages, and tracks unread counts', () async {
+      final repo = MockRepository();
+      final chat = ChatProvider(repo);
+
+      await chat.load('u_student1', UserRole.student);
+      expect(chat.conversations, isNotEmpty);
+      expect(chat.totalUnreadFor(UserRole.student), 1);
+
+      final existing = chat.conversations.first;
+      await chat.markRead(existing.id, UserRole.student);
+      expect(chat.totalUnreadFor(UserRole.student), 0);
+
+      // Start a fresh conversation with TechNova Solutions.
+      final conv = await chat.openConversation(
+        companyId: 'u_company1',
+        studentId: 'u_student1',
+        internshipId: 'i1',
+      );
+      expect(conv.companyName, 'TechNova Solutions');
+      expect(conv.internshipTitle, 'Mobile App Developer Intern');
+
+      final err = await chat.sendMessage(
+        conversationId: conv.id,
+        senderId: 'u_student1',
+        senderRole: UserRole.student,
+        text: 'Hello! Is the Flutter intern slot still open?',
+      );
+      expect(err, isNull);
+
+      final messages = await chat.watchMessages(conv.id).first;
+      expect(messages.length, 1);
+      expect(messages.first.text, 'Hello! Is the Flutter intern slot still open?');
+
+      // Employer sees 1 unread message in their inbox.
+      final companyConversations =
+          await repo.getConversations('u_company1', UserRole.employer);
+      final match = companyConversations.firstWhere((c) => c.id == conv.id);
+      expect(match.companyUnreadCount, 1);
+      expect(match.studentName, 'Maria Clara Santos');
     });
   });
 }

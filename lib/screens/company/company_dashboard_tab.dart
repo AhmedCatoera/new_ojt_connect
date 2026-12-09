@@ -3,13 +3,16 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
 import '../../core/theme.dart';
+import '../../models/app_user.dart';
 import '../../models/application.dart';
 import '../../providers/application_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/chat_provider.dart';
 import '../../providers/internship_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/status_widgets.dart';
+import '../shared/messages_screen.dart';
 import '../shared/settings_screen.dart';
 import 'applicant_detail_screen.dart';
 import 'create_listing_screen.dart';
@@ -26,6 +29,7 @@ class CompanyDashboardTab extends StatelessWidget {
     await Future.wait([
       context.read<InternshipProvider>().loadCompanyListings(id),
       context.read<ApplicationProvider>().loadForCompany(id),
+      context.read<ChatProvider>().load(id, UserRole.employer),
       context.read<NotificationProvider>().load(id),
     ]);
   }
@@ -36,6 +40,8 @@ class CompanyDashboardTab extends StatelessWidget {
     final company = context.watch<AuthProvider>().company;
     final listings = context.watch<InternshipProvider>().companyListings;
     final apps = context.watch<ApplicationProvider>();
+    final unreadChats =
+        context.watch<ChatProvider>().totalUnreadFor(UserRole.employer);
     if (company == null) return const Center(child: CircularProgressIndicator());
 
     final active = listings.where((l) => l.isOpen).length;
@@ -74,6 +80,20 @@ class CompanyDashboardTab extends StatelessWidget {
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.2,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Messages',
+                              color: Colors.white,
+                              icon: Badge(
+                                label: Text('$unreadChats'),
+                                isLabelVisible: unreadChats > 0,
+                                child: const Icon(Icons.chat_bubble_outline),
+                              ),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const MessagesScreen(),
                                 ),
                               ),
                             ),

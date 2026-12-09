@@ -11,6 +11,7 @@ import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/status_widgets.dart';
 import '../shared/access_denied.dart';
+import '../shared/chat_screen.dart';
 
 class ApplicantDetailScreen extends StatefulWidget {
   final String applicationId;
@@ -142,6 +143,17 @@ class _ApplicantDetailScreenState extends State<ApplicantDetailScreen> {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: () => openChatWith(
+              context,
+              companyId: app.companyId,
+              studentId: app.studentId,
+              internshipId: app.internshipId,
+            ),
+            icon: const Icon(Icons.chat_bubble_outline),
+            label: const Text('Message Applicant'),
           ),
           const SectionTitle('Student profile'),
           FutureBuilder<StudentProfile>(

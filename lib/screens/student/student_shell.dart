@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/app_user.dart';
 import '../../providers/application_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/chat_provider.dart';
 import '../../providers/internship_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../widgets/notification_list.dart';
 import '../shared/access_denied.dart';
+import '../shared/chat_list_view.dart';
 import '../shared/settings_screen.dart';
 import 'browse_tab.dart';
 import 'student_profile_tab.dart';
@@ -25,6 +28,7 @@ class _StudentShellState extends State<StudentShell> {
   static const _titles = [
     'Internships',
     'My Applications',
+    'Messages',
     'Notifications',
     'Profile',
   ];
@@ -38,6 +42,7 @@ class _StudentShellState extends State<StudentShell> {
       if (id == null) return;
       context.read<InternshipProvider>().loadOpen();
       context.read<ApplicationProvider>().loadForStudent(id);
+      context.read<ChatProvider>().load(id, UserRole.student);
       context.read<NotificationProvider>().load(id);
     });
   }
@@ -48,7 +53,9 @@ class _StudentShellState extends State<StudentShell> {
     if (!context.watch<AuthProvider>().isStudent) {
       return const AccessDeniedScreen();
     }
-    final unread = context.watch<NotificationProvider>().unreadCount;
+    final unreadAlerts = context.watch<NotificationProvider>().unreadCount;
+    final unreadChats =
+        context.watch<ChatProvider>().totalUnreadFor(UserRole.student);
 
     return Scaffold(
       appBar: _index == 0
@@ -70,6 +77,7 @@ class _StudentShellState extends State<StudentShell> {
         children: const [
           BrowseTab(),
           TrackingTab(),
+          ChatListView(),
           NotificationList(),
           StudentProfileTab(),
         ],
@@ -85,17 +93,30 @@ class _StudentShellState extends State<StudentShell> {
           const NavigationDestination(
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment),
-            label: 'Applications',
+            label: 'Apps',
           ),
           NavigationDestination(
             icon: Badge(
-              label: Text('$unread'),
-              isLabelVisible: unread > 0,
+              label: Text('$unreadChats'),
+              isLabelVisible: unreadChats > 0,
+              child: const Icon(Icons.chat_bubble_outline),
+            ),
+            selectedIcon: Badge(
+              label: Text('$unreadChats'),
+              isLabelVisible: unreadChats > 0,
+              child: const Icon(Icons.chat_bubble),
+            ),
+            label: 'Messages',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              label: Text('$unreadAlerts'),
+              isLabelVisible: unreadAlerts > 0,
               child: const Icon(Icons.notifications_outlined),
             ),
             selectedIcon: Badge(
-              label: Text('$unread'),
-              isLabelVisible: unread > 0,
+              label: Text('$unreadAlerts'),
+              isLabelVisible: unreadAlerts > 0,
               child: const Icon(Icons.notifications),
             ),
             label: 'Alerts',

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/application_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/chat_provider.dart';
 import '../providers/internship_provider.dart';
 import '../providers/notification_provider.dart';
 
@@ -13,5 +14,6 @@ void signOutAll(BuildContext context) {
   context.read<InternshipProvider>().clear();
   context.read<ApplicationProvider>().clear();
   context.read<NotificationProvider>().clear();
+  context.read<ChatProvider>().clear();
   context.read<AuthProvider>().signOut();
 }

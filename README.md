@@ -40,6 +40,8 @@ Firebase Storage needs a paid plan, so resumes go to Cloudinary instead.
 - `applications/{internshipId_studentId}`: `internshipId`, `companyId`, `studentId`, `resumeId`, `status`, `appliedAt`, `updatedAt`
 - `applications/{id}/status_history/{eventId}`: `status`, `changedAt`, `changedBy`
 - `notifications/{id}`: `userId`, `type`, `referenceId`, `title`, `body`, `read`, `createdAt`
+- `conversations/{companyId_studentId}`: `companyId`, `studentId`, `internshipId`, `lastMessage`, `lastMessageSenderId`, `lastMessageAt`, `studentUnreadCount`, `companyUnreadCount`, `createdAt`
+- `conversations/{id}/messages/{messageId}`: `senderId`, `text`, `sentAt`
 
 ## Code structure
 

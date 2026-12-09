@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/app_user.dart';
 import '../../providers/application_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/chat_provider.dart';
 import '../../providers/internship_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../widgets/notification_list.dart';
 import '../shared/access_denied.dart';
+import '../shared/messages_screen.dart';
 import '../shared/settings_screen.dart';
 import 'applicants_view.dart';
 import 'company_dashboard_tab.dart';
@@ -40,6 +43,7 @@ class _CompanyShellState extends State<CompanyShell> {
       if (id == null) return;
       context.read<InternshipProvider>().loadCompanyListings(id);
       context.read<ApplicationProvider>().loadForCompany(id);
+      context.read<ChatProvider>().load(id, UserRole.employer);
       context.read<NotificationProvider>().load(id);
     });
   }
@@ -53,6 +57,8 @@ class _CompanyShellState extends State<CompanyShell> {
       return const AccessDeniedScreen();
     }
     final unread = context.watch<NotificationProvider>().unreadCount;
+    final unreadChats =
+        context.watch<ChatProvider>().totalUnreadFor(UserRole.employer);
 
     return Scaffold(
       appBar: _index == 0
@@ -60,6 +66,17 @@ class _CompanyShellState extends State<CompanyShell> {
           : AppBar(
               title: Text(_titles[_index]),
               actions: [
+                IconButton(
+                  tooltip: 'Messages',
+                  icon: Badge(
+                    label: Text('$unreadChats'),
+                    isLabelVisible: unreadChats > 0,
+                    child: const Icon(Icons.chat_bubble_outline),
+                  ),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const MessagesScreen()),
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Settings',
                   icon: const Icon(Icons.settings_outlined),

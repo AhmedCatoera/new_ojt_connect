@@ -120,5 +120,38 @@ service cloud.firestore {
       allow read, update: if signedIn() && resource.data.userId == request.auth.uid;
       allow delete: if false;
     }
+
+    // Normalized student-company chat threads (`conversations/{companyId_studentId}`).
+    // Only the participating student and company can read, create, or update.
+    match /conversations/{id} {
+      allow read: if signedIn() && (
+        resource == null
+        || resource.data.studentId == request.auth.uid
+        || resource.data.companyId == request.auth.uid
+      );
+      allow create: if signedIn() && (
+        request.resource.data.studentId == request.auth.uid
+        || request.resource.data.companyId == request.auth.uid
+      );
+      allow update: if signedIn()
+                    && (resource.data.studentId == request.auth.uid
+                        || resource.data.companyId == request.auth.uid)
+                    && request.resource.data.studentId == resource.data.studentId
+                    && request.resource.data.companyId == resource.data.companyId;
+      allow delete: if false;
+
+      // Normalized message subcollection.
+      match /messages/{messageId} {
+        allow read: if signedIn() && (
+          get(/databases/$(database)/documents/conversations/$(id)).data.studentId == request.auth.uid
+          || get(/databases/$(database)/documents/conversations/$(id)).data.companyId == request.auth.uid
+        );
+        allow create: if signedIn()
+                      && request.resource.data.senderId == request.auth.uid
+                      && (get(/databases/$(database)/documents/conversations/$(id)).data.studentId == request.auth.uid
+                          || get(/databases/$(database)/documents/conversations/$(id)).data.companyId == request.auth.uid);
+        allow update, delete: if false;
+      }
+    }
   }
 }

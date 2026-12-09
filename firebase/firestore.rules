@@ -1,0 +1,124 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function roleOf(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.role;
+    }
+    function isEmployer() {
+      return signedIn() && roleOf(request.auth.uid) == 'employer';
+    }
+    function isStudent() {
+      return signedIn() && roleOf(request.auth.uid) == 'student';
+    }
+
+    // Account identity and role. Written once at registration, never changed
+    // from the app. Employers may read student user records to display emails.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isEmployer());
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.role in ['student', 'employer'];
+      allow update, delete: if false;
+    }
+
+    // Normalized student profiles. Students edit their own; employers can read.
+    match /students/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isEmployer());
+      allow create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    // Normalized company profiles. Any signed-in user can read them.
+    // `verified` is protected from client-side modification.
+    match /companies/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.verified == false;
+      allow update: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.verified == resource.data.verified;
+      allow delete: if false;
+    }
+
+    // Separated employer subscriptions (`subscriptions/{companyId}`).
+    // In production, set `allow update: if false;` and update from a server/webhook.
+    match /subscriptions/{companyId} {
+      allow read: if signedIn() && request.auth.uid == companyId;
+      allow create: if signedIn() && request.auth.uid == companyId
+                    && request.resource.data.plan == 'free';
+      allow update: if signedIn() && request.auth.uid == companyId
+                    && request.resource.data.plan in ['free', 'premium'];
+      allow delete: if false;
+    }
+
+    // Normalized resumes (`resumes/{resumeId}`).
+    // Students create/read their own; employers can read applicant resumes.
+    match /resumes/{resumeId} {
+      allow read: if signedIn() && (
+        resource.data.studentId == request.auth.uid
+        || isEmployer()
+      );
+      allow create: if isStudent()
+                    && request.resource.data.studentId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Listings: anyone signed in can browse; only the owning employer writes/deletes.
+    match /internships/{id} {
+      allow read: if signedIn();
+      allow create: if isEmployer()
+                    && request.resource.data.companyId == request.auth.uid;
+      allow update: if isEmployer()
+                    && resource.data.companyId == request.auth.uid;
+      allow delete: if isEmployer()
+                    && resource.data.companyId == request.auth.uid;
+    }
+
+    // Normalized applications: students create their own (once); the owning
+    // company can only change `status` and `updatedAt`.
+    match /applications/{id} {
+      allow read: if signedIn() && (
+        resource == null
+        || resource.data.studentId == request.auth.uid
+        || resource.data.companyId == request.auth.uid
+      );
+      allow create: if isStudent()
+                    && request.resource.data.studentId == request.auth.uid
+                    && request.resource.data.status == 'pending';
+      allow update: if isEmployer()
+                    && resource.data.companyId == request.auth.uid
+                    && request.resource.data.diff(resource.data)
+                         .affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+
+      // Normalized status history subcollection.
+      match /status_history/{eventId} {
+        allow read: if signedIn() && (
+          get(/databases/$(database)/documents/applications/$(id)).data.studentId == request.auth.uid
+          || get(/databases/$(database)/documents/applications/$(id)).data.companyId == request.auth.uid
+        );
+        allow create: if signedIn() && (
+          (isStudent()
+            && request.resource.data.status == 'pending'
+            && request.resource.data.changedBy == request.auth.uid
+            && getAfter(/databases/$(database)/documents/applications/$(id)).data.studentId == request.auth.uid)
+          || (isEmployer()
+            && request.resource.data.changedBy == request.auth.uid
+            && get(/databases/$(database)/documents/applications/$(id)).data.companyId == request.auth.uid)
+        );
+        allow update, delete: if false;
+      }
+    }
+
+    // Alerts: any signed-in user can create one for another user (needed for
+    // "new applicant" and "status changed"); only the owner reads or updates.
+    match /notifications/{id} {
+      allow create: if signedIn();
+      allow read, update: if signedIn() && resource.data.userId == request.auth.uid;
+      allow delete: if false;
+    }
+  }
+}
